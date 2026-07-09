@@ -2,24 +2,564 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Backup ElevUp</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ElevUp - Esteira Inteligente</title>
+    
+    <!-- Bibliotecas Necessárias -->
+    <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+
     <style>
-        body { background:#0a0a0a; color:#fff; font-family:monospace; padding:20px; }
-        pre { background:#1e1e1e; padding:15px; border-radius:10px; overflow-x:auto; white-space:pre-wrap; word-wrap:break-word; }
+        :root {
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --primary: #00E676; /* Verde Neon */
+            --danger: #FF5252;
+            --warning: #FFC107;
+            --text-light: #ffffff;
+            --text-muted: #aaaaaa;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Poppins', sans-serif;
+            user-select: none; /* Sensação de app nativo */
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            color: var(--text-light);
+            padding-bottom: calc(70px + env(safe-area-inset-bottom));
+            overflow-x: hidden;
+        }
+
+        /* Top Bar */
+        header {
+            background: var(--card-bg);
+            padding: 20px;
+            text-align: center;
+            font-size: 1.5rem;
+            font-weight: 800;
+            border-bottom: 2px solid #333;
+            letter-spacing: 2px;
+        }
+        header span { color: var(--primary); }
+
+        /* Abas */
+        .tab-content { display: none; padding: 20px; animation: fadeIn 0.3s; }
+        .tab-content.active { display: block; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- TELA DA ESTEIRA (AO VIVO) --- */
+        .painel-esteira {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 10px;
+        }
+
+        .display-tempo {
+            font-size: 5rem;
+            font-weight: 800;
+            margin: 20px 0;
+            font-variant-numeric: tabular-nums;
+            text-shadow: 0 0 15px rgba(0, 230, 118, 0.3);
+        }
+
+        .metricas-atuais {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 30px;
+        }
+
+        .metrica-box {
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 20px;
+            width: 48%;
+            text-align: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+
+        .metrica-box p { margin: 0; font-size: 0.9rem; color: var(--text-muted); }
+        .metrica-valor { font-size: 2.5rem; font-weight: 600; margin: 10px 0; }
+        .unidade { font-size: 1rem; color: var(--text-muted); }
+
+        .controles-btn {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .btn-controle {
+            width: 60px;
+            height: 60px;
+            border-radius: 30px;
+            border: none;
+            background: #333;
+            color: white;
+            font-size: 1.8rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .btn-controle:active { background: #555; transform: scale(0.95); }
+
+        .acoes-principais { width: 100%; margin-top: 40px; }
+        
+        .btn-acao {
+            width: 100%;
+            padding: 20px;
+            border-radius: 35px;
+            border: none;
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #000;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-play { background: var(--primary); }
+        .btn-pause { background: var(--warning); }
+        .btn-stop { background: var(--danger); color: white; display: none; }
+        
+        /* Stats ao vivo */
+        .live-stats {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            margin-top: 20px;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+
+        /* --- HISTÓRICO E GRÁFICOS --- */
+        .historico-card {
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 15px;
+            margin-bottom: 15px;
+            border-left: 5px solid var(--primary);
+        }
+        .historico-card h4 { margin: 0 0 10px 0; }
+        canvas { background: var(--card-bg); border-radius: 15px; padding: 10px; margin-bottom: 20px;}
+
+        /* --- NAVEGAÇÃO INFERIOR --- */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: var(--card-bg);
+            display: flex;
+            justify-content: space-around;
+            padding: 15px 0 calc(15px + env(safe-area-inset-bottom));
+            border-top: 1px solid #333;
+            z-index: 1000;
+        }
+        .nav-item {
+            color: var(--text-muted);
+            text-decoration: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-size: 0.8rem;
+            gap: 5px;
+            cursor: pointer;
+        }
+        .nav-item.active { color: var(--primary); }
+        .nav-item i { font-size: 1.5rem; }
+
+        /* Modal de Feedback */
+        #modal-feedback {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 2000;
+            display: none; justify-content: center; align-items: center; padding: 20px;
+        }
+        .modal-content {
+            background: var(--card-bg); padding: 30px; border-radius: 20px;
+            text-align: center; width: 100%; max-width: 400px;
+        }
+        .divino {
+            background: linear-gradient(45deg, #FFD700, #FF8C00);
+            -webkit-background-clip: text; color: transparent;
+            font-weight: 800; font-size: 1.5rem;
+        }
     </style>
 </head>
 <body>
-    <h2>🔐 Backup dos seus dados do ElevUp</h2>
-    <p>Copie todo o texto abaixo e salve como <strong>backup.json</strong>.</p>
-    <pre id="dados">Carregando...</pre>
+
+    <header>ELEV<span>UP</span></header>
+
+    <!-- TAB 1: PAINEL DA ESTEIRA -->
+    <div id="tab-esteira" class="tab-content active">
+        <div class="painel-esteira">
+            
+            <div class="display-tempo" id="display-tempo">00:00</div>
+
+            <div class="metricas-atuais">
+                <!-- Controle de Velocidade -->
+                <div class="metrica-box">
+                    <p>VELOCIDADE</p>
+                    <div class="metrica-valor"><span id="val-vel">5.0</span> <span class="unidade">km/h</span></div>
+                    <div class="controles-btn">
+                        <button class="btn-controle" onclick="alterarVelocidade(-0.5)"><i class="fas fa-minus"></i></button>
+                        <button class="btn-controle" onclick="alterarVelocidade(0.5)"><i class="fas fa-plus"></i></button>
+                    </div>
+                </div>
+
+                <!-- Controle de Inclinação -->
+                <div class="metrica-box">
+                    <p>INCLINAÇÃO</p>
+                    <div class="metrica-valor"><span id="val-inc">0</span> <span class="unidade">%</span></div>
+                    <div class="controles-btn">
+                        <button class="btn-controle" onclick="alterarInclinacao(-1)"><i class="fas fa-minus"></i></button>
+                        <button class="btn-controle" onclick="alterarInclinacao(1)"><i class="fas fa-plus"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="live-stats">
+                <div><i class="fas fa-fire"></i> <span id="live-cal">0</span> kcal estimadas</div>
+                <div><i class="fas fa-route"></i> <span id="live-dist">0.00</span> km</div>
+            </div>
+
+            <div class="acoes-principais">
+                <button id="btn-play" class="btn-acao btn-play" onclick="toggleTreino()">
+                    <i class="fas fa-play"></i> INICIAR TREINO
+                </button>
+                <button id="btn-stop" class="btn-acao btn-stop" onclick="finalizarTreino()">
+                    <i class="fas fa-stop"></i> FINALIZAR & SALVAR
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: PROGRESSO E GRÁFICOS -->
+    <div id="tab-progresso" class="tab-content">
+        <h2 style="text-align: center;">Seu Progresso</h2>
+        <canvas id="graficoEvolucao"></canvas>
+        <h3>Últimos Treinos</h3>
+        <div id="lista-historico"></div>
+    </div>
+
+    <!-- NAVEGAÇÃO INFERIOR -->
+    <nav class="bottom-nav">
+        <div class="nav-item active" onclick="mudarAba('esteira', this)">
+            <i class="fas fa-running"></i> Correr
+        </div>
+        <div class="nav-item" onclick="mudarAba('progresso', this)">
+            <i class="fas fa-chart-line"></i> Evolução
+        </div>
+    </nav>
+
+    <!-- MODAL DE FEEDBACK -->
+    <div id="modal-feedback">
+        <div class="modal-content">
+            <h2>Treino Concluído! 🎉</h2>
+            <p id="modal-stats" style="font-size: 1.2rem; margin: 20px 0;"></p>
+            <p id="modal-texto-feedback" class="divino"></p>
+            <button class="btn-acao btn-play" onclick="fecharModal()">Bora Descansar!</button>
+        </div>
+    </div>
+
     <script>
-        const dados = {
-            historico: JSON.parse(localStorage.getItem('historico') || '[]'),
-            metaSemanal: JSON.parse(localStorage.getItem('metaSemanal') || '3'),
-            perfil: JSON.parse(localStorage.getItem('perfil') || '{}')
-        };
-        document.getElementById('dados').textContent = JSON.stringify(dados, null, 2);
+        // --- VARIÁVEIS DE ESTADO DA ESTEIRA ---
+        let intervaloRelogio;
+        let tempoSegundos = 0;
+        let rodando = false;
+        
+        let velocidadeAtual = 5.0; // Padrão
+        let inclinacaoAtual = 0;
+        
+        let blocosDoTreino = [];
+        let inicioDoBlocoAtual = null;
+
+        // --- FUNÇÕES DA INTERFACE (AO VIVO) ---
+
+        function formatarTempo(segundos) {
+            const m = Math.floor(segundos / 60);
+            const s = segundos % 60;
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        function alterarVelocidade(delta) {
+            if (velocidadeAtual + delta >= 1.0 && velocidadeAtual + delta <= 25.0) {
+                if (rodando) fecharBlocoAtual(); // Salva o que correu até agora
+                velocidadeAtual = parseFloat((velocidadeAtual + delta).toFixed(1));
+                document.getElementById('val-vel').innerText = velocidadeAtual.toFixed(1);
+                if (rodando) inicioDoBlocoAtual = Date.now(); // Inicia novo bloco com nova vel
+                atualizarStatsEmTempoReal();
+            }
+        }
+
+        function alterarInclinacao(delta) {
+            if (inclinacaoAtual + delta >= 0 && inclinacaoAtual + delta <= 15) {
+                if (rodando) fecharBlocoAtual();
+                inclinacaoAtual += delta;
+                document.getElementById('val-inc').innerText = inclinacaoAtual;
+                if (rodando) inicioDoBlocoAtual = Date.now();
+                atualizarStatsEmTempoReal();
+            }
+        }
+
+        function toggleTreino() {
+            const btnPlay = document.getElementById('btn-play');
+            const btnStop = document.getElementById('btn-stop');
+
+            if (!rodando) {
+                // INICIAR OU RETOMAR
+                rodando = true;
+                inicioDoBlocoAtual = Date.now();
+                
+                btnPlay.innerHTML = '<i class="fas fa-pause"></i> PAUSAR';
+                btnPlay.className = 'btn-acao btn-pause';
+                btnStop.style.display = 'flex';
+
+                intervaloRelogio = setInterval(() => {
+                    tempoSegundos++;
+                    document.getElementById('display-tempo').innerText = formatarTempo(tempoSegundos);
+                    if(tempoSegundos % 5 === 0) atualizarStatsEmTempoReal(); // Atualiza stats a cada 5s
+                }, 1000);
+
+            } else {
+                // PAUSAR
+                rodando = false;
+                clearInterval(intervaloRelogio);
+                fecharBlocoAtual(); // Salva o bloco antes da pausa
+                
+                btnPlay.innerHTML = '<i class="fas fa-play"></i> CONTINUAR';
+                btnPlay.className = 'btn-acao btn-play';
+            }
+        }
+
+        // O SEGREDO DO APP: Captura os blocos automaticamente sem o usuário perceber
+        function fecharBlocoAtual() {
+            if (!inicioDoBlocoAtual) return;
+            const duracaoMinutos = (Date.now() - inicioDoBlocoAtual) / 60000;
+            
+            // Só salva blocos maiores que 3 segundos (evita lixo de dados se o usuário clicar rápido no botão)
+            if (duracaoMinutos > 0.05) {
+                blocosDoTreino.push({
+                    vel: velocidadeAtual,
+                    inc: inclinacaoAtual,
+                    tempo: duracaoMinutos
+                });
+            }
+            inicioDoBlocoAtual = null;
+        }
+
+        // Simulação em tempo real para o usuário ver
+        function atualizarStatsEmTempoReal() {
+            let distTemporaria = 0;
+            let calTemporaria = 0;
+            
+            // Soma o histórico de blocos já gravados
+            blocosDoTreino.forEach(b => {
+                distTemporaria += calcularDistanciaBloco(b.vel, b.tempo);
+                calTemporaria += calcularCaloriasBloco(b.vel, b.inc, b.tempo, 75); // Peso fixo 75kg para exemplo
+            });
+
+            // Soma o bloco atual que está rodando
+            if(rodando && inicioDoBlocoAtual) {
+                let tempoAtualMin = (Date.now() - inicioDoBlocoAtual) / 60000;
+                distTemporaria += calcularDistanciaBloco(velocidadeAtual, tempoAtualMin);
+                calTemporaria += calcularCaloriasBloco(velocidadeAtual, inclinacaoAtual, tempoAtualMin, 75);
+            }
+
+            document.getElementById('live-dist').innerText = distTemporaria.toFixed(2);
+            document.getElementById('live-cal').innerText = Math.round(calTemporaria);
+        }
+
+        // --- CÁLCULOS MATEMÁTICOS (FÓRMULAS ACSM) ---
+        function calcularDistanciaBloco(vel, tempoMin) {
+            return vel * (tempoMin / 60); // km/h * horas
+        }
+
+        function calcularCaloriasBloco(vel, inc, tempoMin, pesoKg) {
+            const velMetroMin = vel * 16.6667;
+            const inclinacaoFracao = inc / 100;
+            let vo2Relativo = 0;
+
+            if (vel < 8.0) { // Fórmula de Caminhada
+                vo2Relativo = (0.1 * velMetroMin) + (1.8 * velMetroMin * inclinacaoFracao) + 3.5;
+            } else { // Fórmula de Corrida
+                vo2Relativo = (0.2 * velMetroMin) + (0.9 * velMetroMin * inclinacaoFracao) + 3.5;
+            }
+            // Kcal/minuto = (VO2 * Peso) / 200
+            return (vo2Relativo * pesoKg / 200) * tempoMin;
+        }
+
+        // --- SALVAR E FINALIZAR ---
+        async function finalizarTreino() {
+            if (tempoSegundos < 30) {
+                alert("O treino foi muito curto para ser salvo (mínimo 30 segundos)!");
+                resetarPainel();
+                return;
+            }
+
+            if (rodando) toggleTreino(); // Garante que fecha e pausa o relógio
+            fecharBlocoAtual(); // Salva o último pedaço corrido
+
+            let distanciaTotal = 0;
+            let caloriasTotais = 0;
+            
+            blocosDoTreino.forEach(b => {
+                distanciaTotal += calcularDistanciaBloco(b.vel, b.tempo);
+                caloriasTotais += calcularCaloriasBloco(b.vel, b.inc, b.tempo, 75);
+            });
+
+            const novoTreino = {
+                id: Date.now(),
+                data: new Date().toLocaleDateString('pt-BR'),
+                duracaoTotalMinutos: (tempoSegundos / 60),
+                distanciaKm: distanciaTotal.toFixed(2),
+                calorias: Math.round(caloriasTotais),
+                blocos: blocosDoTreino
+            };
+
+            // Salvar no localForage
+            let historico = await localforage.getItem('treinosElevup') || [];
+            historico.unshift(novoTreino); // Adiciona no início
+            await localforage.setItem('treinosElevup', historico);
+
+            // Gerar Feedback Inteligente e Exibir
+            const msgFeedback = gerarFeedbackInteligente(novoTreino, historico);
+            exibirModal(novoTreino, msgFeedback);
+
+            resetarPainel();
+            carregarHistorico(); // Atualiza a aba de progresso
+        }
+
+        function gerarFeedbackInteligente(treino, historico) {
+            let msg = "Excelente trabalho! Continua focado. 🚀";
+            
+            // Verifica Aquecimento
+            if (treino.blocos.length > 0) {
+                let primeiroBloco = treino.blocos[0];
+                let ultimoBloco = treino.blocos[treino.blocos.length - 1];
+
+                if (primeiroBloco.vel >= 8.0) {
+                    msg = "Cuidado! Você começou o treino já correndo muito rápido. Lembre-se de fazer um aquecimento caminhando para evitar lesões! 🚨";
+                } else if (ultimoBloco.vel >= 8.0) {
+                    msg = "Ótimo treino! Mas faltou o 'Cool Down'. Termine seus treinos caminhando 2 minutinhos para o coração desacelerar em paz. 🫀";
+                } else if (treino.calorias > 300) {
+                    msg = "Queima de calorias absurda! Você é uma máquina! 🔥";
+                }
+            }
+            return msg;
+        }
+
+        function resetarPainel() {
+            clearInterval(intervaloRelogio);
+            rodando = false;
+            tempoSegundos = 0;
+            velocidadeAtual = 5.0;
+            inclinacaoAtual = 0;
+            blocosDoTreino = [];
+            inicioDoBlocoAtual = null;
+            
+            document.getElementById('display-tempo').innerText = "00:00";
+            document.getElementById('val-vel').innerText = "5.0";
+            document.getElementById('val-inc').innerText = "0";
+            document.getElementById('live-cal').innerText = "0";
+            document.getElementById('live-dist').innerText = "0.00";
+            
+            document.getElementById('btn-play').innerHTML = '<i class="fas fa-play"></i> INICIAR TREINO';
+            document.getElementById('btn-play').className = 'btn-acao btn-play';
+            document.getElementById('btn-stop').style.display = 'none';
+        }
+
+        // --- SISTEMA DE ABAS E UI ---
+        function mudarAba(abaId, elemento) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            
+            document.getElementById('tab-' + abaId).classList.add('active');
+            elemento.classList.add('active');
+
+            if (abaId === 'progresso') carregarHistorico();
+        }
+
+        function exibirModal(treino, feedback) {
+            document.getElementById('modal-stats').innerHTML = `
+                ⏱️ ${Math.floor(treino.duracaoTotalMinutos)} min<br>
+                🛣️ ${treino.distanciaKm} km<br>
+                🔥 ${treino.calorias} kcal
+            `;
+            document.getElementById('modal-texto-feedback').innerText = feedback;
+            document.getElementById('modal-feedback').style.display = 'flex';
+        }
+
+        function fecharModal() {
+            document.getElementById('modal-feedback').style.display = 'none';
+        }
+
+        // --- RENDERIZAÇÃO DE HISTÓRICO E GRÁFICOS ---
+        let graficoInstance = null;
+
+        async function carregarHistorico() {
+            const historico = await localforage.getItem('treinosElevup') || [];
+            const lista = document.getElementById('lista-historico');
+            lista.innerHTML = '';
+
+            // Renderizar Lista
+            historico.slice(0, 10).forEach(t => {
+                lista.innerHTML += `
+                    <div class="historico-card">
+                        <h4>${t.data}</h4>
+                        <p style="margin:0; color: #aaa;">
+                            ${t.distanciaKm} km | ${t.calorias} kcal | ${Math.floor(t.duracaoTotalMinutos)} min
+                        </p>
+                    </div>
+                `;
+            });
+
+            // Renderizar Gráfico
+            if (historico.length > 0) {
+                // Pegar os últimos 7 treinos e inverter para ordem cronológica
+                let ultimos = historico.slice(0, 7).reverse();
+                let labels = ultimos.map(t => t.data.substring(0,5)); // Ex: "15/08"
+                let dadosDist = ultimos.map(t => parseFloat(t.distanciaKm));
+
+                const ctx = document.getElementById('graficoEvolucao').getContext('2d');
+                if (graficoInstance) graficoInstance.destroy(); // Evita vazamento de memória
+
+                graficoInstance = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Distância (km)',
+                            data: dadosDist,
+                            borderColor: '#00E676',
+                            backgroundColor: 'rgba(0, 230, 118, 0.2)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: { legend: { display: false } },
+                        scales: { 
+                            y: { beginAtZero: true, grid: { color: '#333' } },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+            }
+        }
     </script>
 </body>
 </html>

@@ -1297,39 +1297,132 @@ function renderBadges(mes, ano) {
     grid.innerHTML = html;
 }
 
-function exportarDados() {
-    let dados = { historico, metaSemanal, perfil, exportadoEm: new Date().toISOString(), versao: "16.0" };
-    let blob = new Blob([JSON.stringify(dados)], { type: "application/json" });
-    let a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "elevup-backup-" + new Date().toISOString().slice(0,10) + ".json";
-    a.click();
+// ============== BACKUP COMPLETO DO ELEVUP ==============
+// Mantém as chaves originais para compatibilidade com o ElevUp anterior.
+function coletarArmazenamentoElevUp() {
+    const armazenamento = {};
+    for (let i = 0; i < localStorage.length; i++) {
+        const chave = localStorage.key(i);
+        if (chave !== null) armazenamento[chave] = localStorage.getItem(chave);
+    }
+
+    // Garante que o backup contenha também o estado atual em memória.
+    armazenamento.historico = JSON.stringify(historico);
+    armazenamento.metaSemanal = JSON.stringify(metaSemanal);
+    armazenamento.perfil = JSON.stringify(perfil);
+    return armazenamento;
+}
+
+async function exportarDados() {
+    try {
+        const armazenamento = coletarArmazenamentoElevUp();
+        const dados = {
+            tipo: "elevup-backup",
+            formato: 2,
+            aplicativo: "ElevUp",
+            pacoteAndroidEsperado: "com.seunome.elevup",
+            historico,
+            metaSemanal,
+            perfil,
+            armazenamento,
+            exportadoEm: new Date().toISOString(),
+            versao: "17.0"
+        };
+
+        const nomeArquivo = "elevup-backup-" + new Date().toISOString().slice(0,10) + ".json";
+        const conteudo = JSON.stringify(dados, null, 2);
+        const arquivo = new File([conteudo], nomeArquivo, { type: "application/json" });
+
+        // Em Android, abre a folha de compartilhamento para permitir salvar
+        // o arquivo em Downloads, Drive ou outro destino escolhido pelo usuário.
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+            await navigator.share({
+                files: [arquivo],
+                title: "Backup completo do ElevUp",
+                text: "Backup dos treinos e dos dados do ElevUp."
+            });
+            mostrarFeedbackTemporario("✅ Backup preparado para salvar ou compartilhar!", "verde");
+            return;
+        }
+
+        // Compatibilidade com navegadores que não oferecem compartilhamento de arquivos.
+        const blob = new Blob([conteudo], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = nomeArquivo;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        mostrarFeedbackTemporario("✅ Backup completo exportado!", "verde");
+    } catch (err) {
+        if (err && err.name === "AbortError") return;
+        console.error("Erro ao exportar backup:", err);
+        mostrarFeedbackTemporario("❌ Não foi possível exportar. Tente novamente.", "vermelho");
+    }
 }
 
 function importarDados() { document.getElementById("importFile").click(); }
 
 function processarImportacao(event) {
-    let file = event.target.files[0];
+    const file = event.target.files && event.target.files[0];
     if (!file) return;
-    let reader = new FileReader();
+
+    const reader = new FileReader();
     reader.onload = function(e) {
         try {
-            let dados = JSON.parse(e.target.result);
-            if (!dados.historico || !Array.isArray(dados.historico)) throw new Error("Inválido");
-            abrirModal("Importar", dados.historico.length + " treinos. Substituir?", function() {
-                historico = dados.historico;
-                metaSemanal = dados.metaSemanal || 3;
-                if (dados.perfil) perfil = dados.perfil;
-                localStorage.setItem("historico", JSON.stringify(historico));
-                localStorage.setItem("metaSemanal", JSON.stringify(metaSemanal));
-                localStorage.setItem("perfil", JSON.stringify(perfil));
-                atualizarIndice();
-                renderCalendario(); renderSemana(); renderAjustes();
-                atualizarLembrete(); atualizarPerfilUI();
-            }, "Importar");
+            const dados = JSON.parse(e.target.result);
+            if (!dados || !Array.isArray(dados.historico)) throw new Error("Backup inválido");
+
+            abrirModal("Importar backup",
+                dados.historico.length + " treino(s) encontrado(s). Os dados atuais serão substituídos?",
+                function() {
+                    try {
+                        // Backups novos restauram todas as chaves do armazenamento.
+                        // Backups antigos continuam compatíveis.
+                        if (dados.armazenamento && typeof dados.armazenamento === "object") {
+                            localStorage.clear();
+                            Object.entries(dados.armazenamento).forEach(([chave, valor]) => {
+                                localStorage.setItem(chave, String(valor));
+                            });
+                        }
+
+                        historico = dados.historico;
+                        metaSemanal = dados.metaSemanal || 3;
+                        if (dados.perfil) perfil = dados.perfil;
+
+                        localStorage.setItem("historico", JSON.stringify(historico));
+                        localStorage.setItem("metaSemanal", JSON.stringify(metaSemanal));
+                        localStorage.setItem("perfil", JSON.stringify(perfil));
+
+                        avatarSelecionado = perfil.avatar || "grad1";
+                        atualizarIndice();
+                        renderBlocos();
+                        atualizarContadorTreinos();
+                        atualizarTempoTotal();
+                        renderCalendario();
+                        renderSemana();
+                        renderAjustes();
+                        atualizarLembrete();
+                        atualizarPerfilUI();
+                        atualizarProgresso();
+                        mostrarFeedbackTemporario("✅ Backup restaurado com sucesso!", "verde");
+                    } catch (erroRestauracao) {
+                        console.error("Erro ao restaurar backup:", erroRestauracao);
+                        mostrarFeedbackTemporario("❌ Não foi possível restaurar o backup.", "vermelho");
+                    }
+                },
+                "Importar"
+            );
         } catch (err) {
-            mostrarFeedbackTemporario("❌ Arquivo inválido", "vermelho");
+            console.error("Arquivo de backup inválido:", err);
+            mostrarFeedbackTemporario("❌ Arquivo inválido ou corrompido.", "vermelho");
         }
+    };
+    reader.onerror = function() {
+        mostrarFeedbackTemporario("❌ Erro ao ler o arquivo.", "vermelho");
     };
     reader.readAsText(file);
     event.target.value = "";
